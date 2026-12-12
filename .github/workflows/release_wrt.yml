@@ -10,6 +10,7 @@ on:
         type: choice
         default: jdcloud_ipq60xx_libwrt
         options:
+          - cmcc_rax3000m_immwrt
           - redmi_ax6_immwrt
           - redmi_ax6_libwrt
       add_fragments:
