@@ -94,7 +94,7 @@ install_custom_feed() {
         luci-app-netwiz luci-app-homeproxy luci-app-adguardhome luci-app-mosdns geo2txt
         luci-app-passwall nikki luci-app-nikki mihomo-meta
         open-app-filter luci-app-oaf lucky luci-app-lucky luci-app-easytier
-        luci-app-emmc-health luci-app-airoha-npu
+        luci-app-emmc-health luci-app-airoha-npu natmapt luci-app-natmapt
     )
     local custom_feed_sources=()
     local missing_feed_dirs=()
@@ -174,6 +174,16 @@ install_custom_feed() {
     fi
 
     if ! fix_emmc_health_luci_js_deps "$custom_feed_dir/luci-app-emmc-health"; then
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+
+    if ! sync_repo_root_package_to_feed_dir "https://github.com/muink/openwrt-natmapt.git" "master" "$custom_feed_dir" "muink/openwrt-natmapt" "natmapt"; then
+        rm -rf "$custom_feed_dir"
+        return 1
+    fi
+
+    if ! sync_repo_root_package_to_feed_dir "https://github.com/muink/luci-app-natmapt.git" "master" "$custom_feed_dir" "muink/luci-app-natmapt" "luci-app-natmapt" 1; then
         rm -rf "$custom_feed_dir"
         return 1
     fi
