@@ -18,13 +18,22 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-curl -fsSL --connect-timeout 10 --max-time 60 --retry 2 \
+curl -fsSL --connect-timeout 10 --max-time 60 --retry 5 --retry-delay 2 --retry-connrefused \
     https://build-scripts.immortalwrt.org/init_build_environment.sh \
     -o "$tmp/init.sh"
 
 sed -i -E '/^[[:blank:]]*apt full-upgrade -y /d' "$tmp/init.sh"
 
-TMPDIR="$tmp" bash -e "$tmp/init.sh"
+# Upstream init_build_environment.sh calls bare curl without retries; a transient
+# 503 from raw.githubusercontent.com would otherwise abort the whole build.
+mkdir -p "$tmp/bin"
+cat > "$tmp/bin/curl" <<'CURL_WRAPPER'
+#!/usr/bin/env bash
+exec /usr/bin/curl --retry 5 --retry-delay 2 --retry-connrefused "$@"
+CURL_WRAPPER
+chmod +x "$tmp/bin/curl"
+
+PATH="$tmp/bin:$PATH" TMPDIR="$tmp" bash -e "$tmp/init.sh"
 apt-get install -y dos2unix libfuse-dev
 if ! command -v rustup >/dev/null 2>&1; then
     if ! apt-get install -y rustup; then
