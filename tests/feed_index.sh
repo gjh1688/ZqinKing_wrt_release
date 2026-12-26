@@ -40,8 +40,12 @@ endef
 EOF
 }
 
-for name in adguardhome emmc airoha usteer tcping; do
-    git init -q -b main "$WORK/repos/$name"
+for name in adguardhome emmc airoha usteer tcping natmapt luci-app-natmapt; do
+    if [[ $name == natmapt || $name == luci-app-natmapt ]]; then
+        git init -q -b master "$WORK/repos/$name"
+    else
+        git init -q -b main "$WORK/repos/$name"
+    fi
     case "$name" in
         adguardhome)
             cp "$ROOT/tests/fixtures/$name.Makefile" "$WORK/repos/$name/Makefile" ;;
@@ -51,6 +55,7 @@ for name in adguardhome emmc airoha usteer tcping; do
         emmc) make_package luci-app-emmc-health "$WORK/repos/$name" ;;
         airoha) make_package luci-app-airoha-npu "$WORK/repos/$name" ;;
         usteer) make_package luci-app-usteer-plus "$WORK/repos/$name" ;;
+        natmapt|luci-app-natmapt) make_package "$name" "$WORK/repos/$name" ;;
     esac
     git -C "$WORK/repos/$name" add .
     git -C "$WORK/repos/$name" -c user.name=QA -c user.email=qa@example.invalid commit -qm snapshot
@@ -64,6 +69,8 @@ git_retry() {
             https://github.com/adminchenyu/eMMC-Health.git) name=emmc ;;
             https://github.com/rchen14b/luci-app-airoha-npu.git) name=airoha ;;
             https://github.com/ZqinKing/luci-app-usteer-plus.git) name=usteer ;;
+            https://github.com/muink/openwrt-natmapt.git) name=natmapt ;;
+            https://github.com/muink/luci-app-natmapt.git) name=luci-app-natmapt ;;
             https://github.com/Openwrt-Passwall/openwrt-passwall-packages.git) name=tcping ;;
             https://*) echo "Unexpected network access: ${args[$i]}" >&2; return 1 ;;
             *) continue ;;
@@ -96,6 +103,8 @@ cd "$BUILD_DIR"
 install_custom_feed
 cmp "$ROOT/tests/fixtures/adguardhome.Makefile" custom_feed/luci-app-adguardhome/Makefile
 cmp "$ROOT/tests/fixtures/tcping.Makefile" custom_feed/tcping/Makefile
+[[ -f custom_feed/natmapt/Makefile ]]
+[[ -f custom_feed/luci-app-natmapt/Makefile ]]
 git -C custom_feed/luci-app-adguardhome log -1 --format=%ct
 for package in luci-app-adguardhome; do
     version=$(make -s -C "custom_feed/$package" --eval='qa-version:;@printf "%s\n" "$(PKG_SRC_VERSION)"' qa-version)
