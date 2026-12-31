@@ -50,6 +50,13 @@ apply_passwall_xray_tweaks() {
 
 
 apply_passwall_fixes() {
+    # PassWall 已从所有预装配置中移除；跳过其源码补丁，避免上游每次改动
+    # 都中断整个构建。若将来有设备配置重新启用 PassWall，则仍强制应用补丁。
+    local deconfig_dir="$(get_repo_root)/wrt_core/deconfig"
+    if ! grep -R -q -E '^[[:space:]]*CONFIG_PACKAGE_luci-app-passwall=y' "$deconfig_dir" 2>/dev/null; then
+        echo "PassWall 未在任何设备配置中启用，跳过 PassWall 源码补丁。"
+        return 0
+    fi
     apply_passwall_smartdns_patches || return 1
     apply_passwall_rules_tweaks || return 1
     apply_passwall_xray_tweaks || return 1
