@@ -1,6 +1,40 @@
 # 编译指南
 
-本仓库用于按设备配置自动拉取 OpenWrt / ImmortalWrt / LiBwrt 源码、应用自定义补丁与软件包配置，并输出固件到 `firmware/` 目录。
+本仓库是 [ZqinKing/wrt_release](https://github.com/ZqinKing/wrt_release) 的定制分支：按设备配置自动拉取 OpenWrt / ImmortalWrt / LiBwrt 源码、应用自定义补丁与软件包配置，并输出固件到 `firmware/` 目录，同时通过 GitHub Actions 自动发布 Release。
+
+## 定制概览（相对上游）
+
+### 预装插件精简与新增
+
+- 已移除：`passwall`（含相关内核/协议依赖）、`luci-app-diskman`、`luci-app-samba4`、`luci-app-emmc-health`、`luci-app-ttyd`、`luci-app-quickfile`，对应配置均设为 `=n`，不会被打包进固件。
+- 已新增：`natmapt` + `luci-app-natmapt`（全锥 NAT / NAT-1 下的 TCP/UDP 端口映射，支持自动防火墙规则、BT 客户端端口同步与 A/AAAA/TXT/SRV/HTTPS 记录更新），源码同步自 `muink/openwrt-natmapt` 与 `muink/luci-app-natmapt`。
+- 此外 `compile_base.config` 还统一禁用了 `luci-app-adguardhome`、`luci-app-autoreboot`、`luci-app-easytier`、`luci-app-lucky`、`luci-app-mosdns`、`luci-app-netwiz`、`luci-app-oaf`、`luci-app-pbr`、`luci-app-smartdns`、`luci-app-upnp`、`luci-app-vlmcsd`、`luci-app-wol` 等第三方 LuCI 应用。
+- 保留 Vantage 主题与平台必需组件。三个常用型号的实际预装 LuCI 应用如下：
+
+| 型号 | 预装 LuCI 应用（含系统基础项） |
+| --- | --- |
+| `cmcc_rax3000m_immwrt` | `luci-app-firewall`、`luci-app-natmapt`、`luci-app-package-manager`、`luci-app-vantage` |
+| `redmi_ax6_immwrt` | 上述 4 项 + `luci-app-fullconenat-sonic`、`luci-app-qca-ppe-qos`、`luci-app-usteer-plus` |
+| `redmi_ax6_libwrt` | 上述 4 项 + `luci-app-sqm`、`luci-app-usteer-plus` |
+
+### 无线默认配置：同 SSID + 802.11k/v/r 快速漫游
+
+- 2.4G 与 5G 默认使用**相同 SSID**（如 `Redmi_AX6`、`CMCC_RAX3000M`），统一 `psk2+ccmp` 加密与密码 `12345678`，LAN 地址 `192.168.1.1`；手机/电脑会按信号质量在 5G 与 2.4G 之间自动选择。
+- 除原有 802.11k（`ieee80211k=1`）、802.11v（`bss_transition=1`、`wnm_sleep_mode=1`）外，已为 2.4G/5G 开启 802.11r 快速漫游：`ieee80211r=1`、`mobility_domain=4f57`、`ft_over_ds=1`、`ft_psk_generate_local=1`，跨频段切换可压到几十毫秒级。6G 频段因加密方式不同仍保持独立 SSID。
+- **生效条件**：仅在恢复出厂 / 刷机时不保留配置（或原 SSID/密码为默认值、`OWRT`）时自动写入。保留配置升级不会覆盖已有不同名的 SSID，需在 LuCI「网络 → 无线」手动统一 SSID 并补上 802.11r 选项，或删除 `/etc/config/wireless` 后重启网络重新生成。
+
+### 硬件加速路线差异
+
+| 型号 | 上游源码 / 内核 | 加速实现 | 特点 |
+| --- | --- | --- | --- |
+| `redmi_ax6_immwrt` | VIKINGYFY/immortalwrt `owrt` / 6.18 | 有线 PPE（`qca-ppe-qos` + `fullconenat-sonic`）+ 无线 NSS Wi-Fi（`kmod-nss-wifi-drv`） | 无线与有线均硬件卸载，性能上限更高；CMA 与 NSS/PPE 预留使其内存占用较高 |
+| `redmi_ax6_libwrt` | LiBwrt/LibWrt `25.12-nss` / 6.12 | 经典 NSS 全栈（ECM/DP/SSDK/SQM）+ 原生 ath11k Wi-Fi | 无独立 NSS Wi-Fi 驱动，内存占用明显更低，PPPoE/VLAN 等协议支持更成熟 |
+| `cmcc_rax3000m_immwrt` | immortalwrt/immortalwrt `master` / 6.18 | 通用内核转发 + USB/eMMC 存储工具 | 面向 RAX3000M 的存储与扩展能力 |
+
+### 构建稳定性加固
+
+- `wrt_core/ci/setup_ci_environment.sh` 为上游环境初始化脚本注入 curl 重试（5 次、间隔 2 秒），避免 `raw.githubusercontent.com` 偶发 503 中断整场构建。
+- `wrt_core/modules/passwall_fixes.sh` 在所有设备均未启用 PassWall 时跳过 PassWall 源码补丁，避免第三方上游改动导致无关构建失败；若将来重新启用 PassWall，仍会强制应用补丁。
 
 ## 1. 环境准备
 
@@ -118,8 +152,8 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 
 - 所有设备默认包含 `proxy`。
 - IPQ60xx / IPQ807x 设备默认额外包含 `nss`（LiBwrt 纯 NSS）或 `nssppe`（VIKINGYFY ImmortalWrt 有线 PPE + 无线 NSS）。
-- 具备 USB 接口的设备默认包含 `usb`（包含 USB 驱动、工具、外置文件系统及挂载包，以及磁盘/共享管理包）。
-- 具备 eMMC 存储的设备默认包含 `emmc`（包含 `luci-app-emmc-health`、`luci-app-quickfile` 及共享磁盘/共享管理包；外置文件系统挂载包仅显式维护在 `usb.config`）。
+- 具备 USB 接口的设备默认包含 `usb`（包含 USB 驱动、工具、外置文件系统及挂载包；`luci-app-diskman`、`luci-app-samba4` 已禁用）。
+- 具备 eMMC 存储的设备默认包含 `emmc`（包含 eMMC 相关工具；`luci-app-emmc-health`、`luci-app-quickfile`、`luci-app-diskman`、`luci-app-samba4` 已禁用；外置文件系统挂载包仅显式维护在 `usb.config`）。
 - 只有已显式选择 Dockerman 或明确适合运行 Docker 的设备默认包含 `docker_deps`，用于预置手动安装 Docker 所需的运行依赖，避免 NAND 空间紧张或无 USB 设备被默认加入 Docker 依赖。
 
 `ADD_CONFIG_FRAGMENTS` 会在默认片段后追加，`REMOVE_CONFIG_FRAGMENTS` 会从最终片段中移除对应配置片段。移除只表示“不追加这个 fragment”，不会反向修改设备 `.config` 或 `compile_base.config` 中已经写明的配置。
@@ -132,7 +166,7 @@ GitHub Actions 的手动构建也提供 `add_fragments` 与 `remove_fragments` �
 https://github.com/kenzok8/small-package.git
 ```
 
-AdGuardHome LuCI 和 TCPing 直接从各自指定仓库同步，不再先取 small-package 再覆盖。AdGuardHome 保留浅克隆 Git 元数据，供 LuCI 生成版本；CUPS 依赖修正在最终 feeds 索引更新前完成。
+AdGuardHome LuCI、TCPing 与 natmapt（`muink/openwrt-natmapt`、`muink/luci-app-natmapt`）直接从各自指定仓库同步，不再先取 small-package 再覆盖。AdGuardHome 保留浅克隆 Git 元数据，供 LuCI 生成版本；CUPS 依赖修正在最终 feeds 索引更新前完成。被禁用的第三方插件源码仍可能随 `custom_feed` 同步，但不参与编译打包。
 
 相关增删和同步逻辑位于 `wrt_core/update.sh` 编排的 `wrt_core/modules/` 静态阶段。配置片段只选择 Kconfig，不负责 clone 仓库、修改 feeds 或安装 feeds。
 
@@ -154,7 +188,7 @@ AdGuardHome LuCI 和 TCPing 直接从各自指定仓库同步，不再先取 sma
 
 ## 9. OAF（应用过滤）功能使用说明
 
-当前固件默认禁用 OAF（应用过滤）功能，目的是规避 OAF 驱动可能对网络栈产生的影响。需要使用 OAF 的用户，请确认能够接受启用后的潜在影响。
+当前固件默认禁用 OAF（应用过滤）功能（`CONFIG_PACKAGE_luci-app-oaf=n`），目的是规避 OAF 驱动可能对网络栈产生的影响。需要使用 OAF 的用户，请确认能够接受启用后的潜在影响。
 
 新版本更新后，首次启用 OAF 需要进入命令行模式（SSH 或串口）执行：
 
