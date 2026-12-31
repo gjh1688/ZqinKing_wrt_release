@@ -85,6 +85,10 @@ set wireless.default_radio${radio}.time_zone='CST-8'
 set wireless.default_radio${radio}.bss_transition='1'
 set wireless.default_radio${radio}.wnm_sleep_mode='1'
 set wireless.default_radio${radio}.wnm_sleep_mode_no_keys='1'
+set wireless.default_radio${radio}.ieee80211r='1'
+set wireless.default_radio${radio}.mobility_domain='4f57'
+set wireless.default_radio${radio}.ft_over_ds='1'
+set wireless.default_radio${radio}.ft_psk_generate_local='1'
 EOF
 	wifi_config_changed=1
 }
@@ -132,6 +136,14 @@ set wireless.default_radio${radio}.time_zone='CST-8'
 set wireless.default_radio${radio}.bss_transition='1'
 set wireless.default_radio${radio}.wmm='1'
 EOF
+	if [ "$bandmode" != "6g" ]; then
+		uci -q batch <<EOF
+set wireless.default_radio${radio}.ieee80211r='1'
+set wireless.default_radio${radio}.mobility_domain='4f57'
+set wireless.default_radio${radio}.ft_over_ds='1'
+set wireless.default_radio${radio}.ft_psk_generate_local='1'
+EOF
+	fi
 	wifi_config_changed=1
 	if [ "$bandmode" = "2g" ]; then
 		uci -q batch <<EOF
@@ -151,50 +163,50 @@ EOF
 }
 
 jdc_ax1800_pro_wifi_cfg() {
-	configure_wifi 0 149 HE80 20 'JDC_AX1800PRO_5G' '12345678'
+	configure_wifi 0 149 HE80 20 'JDC_AX1800PRO' '12345678'
 	configure_wifi 1 1 HE20 20 'JDC_AX1800PRO' '12345678'
 }
 
 jdc_ax6600_wifi_cfg() {
-	configure_wifi 0 149 HE80 22 'JDC_AX6600_5G1' '12345678'
+	configure_wifi 0 149 HE80 22 'JDC_AX6600' '12345678'
 	configure_wifi 1 1 HE20 22 'JDC_AX6600' '12345678'
-	configure_wifi 2 44 HE160 23 'JDC_AX6600_5G2' '12345678'
+	configure_wifi 2 44 HE160 23 'JDC_AX6600' '12345678'
 }
 
 redmi_ax5_wifi_cfg() {
-	configure_wifi 0 149 HE80 20 'Redmi_AX5_5G' '12345678'
+	configure_wifi 0 149 HE80 20 'Redmi_AX5' '12345678'
 	configure_wifi 1 1 HE20 20 'Redmi_AX5' '12345678'
 }
 
 aliyun_ap8220_wifi_cfg() {
-	configure_wifi 0 149 HE80 26 'Aliyun_AP8220_5G' '12345678'
+	configure_wifi 0 149 HE80 26 'Aliyun_AP8220' '12345678'
 	configure_wifi 1 1 HE20 23 'Aliyun_AP8220' '12345678'
 }
 
 cmcc_rax3000m_wifi_cfg() {
 	configure_wifi 0 1 HE20 23 'CMCC_RAX3000M' '12345678'
-	configure_wifi 1 44 HE160 25 'CMCC_RAX3000M_5G' '12345678'
+	configure_wifi 1 44 HE160 25 'CMCC_RAX3000M' '12345678'
 }
 
 redmi_ax6_wifi_cfg() {
-	configure_wifi 0 149 HE80 22 'Redmi_AX6_5G' '12345678'
+	configure_wifi 0 149 HE80 22 'Redmi_AX6' '12345678'
 	configure_wifi 1 1 HE20 21 'Redmi_AX6' '12345678'
 }
 
 qihoo_360v6_wifi_cfg() {
 	configure_wifi 0 1 HE80 20 'Qihoo_360V6' '12345678'
-	configure_wifi 1 149 HE20 20 'Qihoo_360V6_5G' '12345678'
+	configure_wifi 1 149 HE20 20 'Qihoo_360V6' '12345678'
 }
 
 linksys_mx4x00_wifi_cfg() {
-	configure_wifi 0 44 HE80 22 'Linksys_MX4X00_5G1' '12345678'
+	configure_wifi 0 44 HE80 22 'Linksys_MX4X00' '12345678'
 	configure_wifi 1 1 HE20 21 'Linksys_MX4X00' '12345678'
-	configure_wifi 2 149 HE80 21 'Linksys_MX4X00_5G2' '12345678'
+	configure_wifi 2 149 HE80 21 'Linksys_MX4X00' '12345678'
 }
 
 gemtek_w1701k_wifi_cfg() {
 	configure_wifi7 0 1 EHT20 23 'Gemtek_W1701K' '12345678'
-	configure_wifi7 1 44 EHT160 23 'Gemtek_W1701K_5G' '12345678'
+	configure_wifi7 1 44 EHT160 23 'Gemtek_W1701K' '12345678'
 	configure_wifi7 2 1 EHT320 23 'Gemtek_W1701K_6G' '12345678' 'sae'
 	if [ "$hotplug_mode" != "1" ] || { radio_in_created 2 && wifi_radio_ready 2; }; then
 		uci set wireless.radio2.disabled='1'
@@ -203,12 +215,12 @@ gemtek_w1701k_wifi_cfg() {
 }
 
 link_nn6000_wifi_cfg() {
-	configure_wifi 0 149 HE80 19 'Link_NN6000_5G' '12345678'
+	configure_wifi 0 149 HE80 19 'Link_NN6000' '12345678'
 	configure_wifi 1 1 HT20 19 'Link_NN6000' '12345678'
 }
 
 zn_m2_wifi_cfg() {
-	configure_wifi 0 149 HE80 19 'ZN_M2_5G' '12345678'
+	configure_wifi 0 149 HE80 19 'ZN_M2' '12345678'
 	configure_wifi 1 1 HT20 19 'ZN_M2' '12345678'
 }
 

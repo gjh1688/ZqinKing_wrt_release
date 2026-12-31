@@ -72,7 +72,11 @@ with open(sys.argv[2], "r", encoding="utf-8") as fh:
 assert c["wireless.radio0.channel"] == "149", c
 assert c["wireless.radio0.htmode"] == "HE80", c
 assert c["wireless.radio0.txpower"] == "20", c
-assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO_5G", c
+assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO", c
+assert c["wireless.default_radio0.ieee80211r"] == "1", c
+assert c["wireless.default_radio0.mobility_domain"] == "4f57", c
+assert c["wireless.default_radio0.ft_over_ds"] == "1", c
+assert c["wireless.default_radio0.ft_psk_generate_local"] == "1", c
 assert "wireless.radio0.auto_htmode" not in c, c
 assert "wireless.radio0.channels" not in c, c
 assert c["wireless.default_radio1.ssid"] == "UserCustom24G", c
@@ -104,6 +108,10 @@ assert c["wireless.default_radio0.ssid"] == "MyHome5G", c
 assert c["wireless.default_radio0.key"] == "customkey99", c
 assert c["wireless.radio1.channel"] == "1", c
 assert c["wireless.default_radio1.ssid"] == "JDC_AX1800PRO", c
+assert c["wireless.default_radio1.ieee80211r"] == "1", c
+assert c["wireless.default_radio1.mobility_domain"] == "4f57", c
+assert c["wireless.default_radio1.ft_over_ds"] == "1", c
+assert c["wireless.default_radio1.ft_psk_generate_local"] == "1", c
 assert "wireless.radio1.auto_htmode" not in c, c
 assert "wireless.radio1.channels" not in c, c
 assert events == ["commit:wireless"], events
@@ -152,7 +160,7 @@ python3 - "$FAKE_UCI_STATE" <<'PYEOF'
 import json, sys
 with open(sys.argv[1], "r", encoding="utf-8") as fh:
     c = json.load(fh)["committed"]
-assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO_5G", c
+assert c["wireless.default_radio0.ssid"] == "JDC_AX1800PRO", c
 PYEOF
 
 python3 - "$FAKE_UCI_STATE" <<'PYEOF'
