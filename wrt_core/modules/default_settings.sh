@@ -9,6 +9,10 @@ fix_default_set() {
 
     install -Dm544 "$BASE_PATH/files/uci-defaults/991_custom_settings" "$BUILD_DIR/package/base-files/files/etc/uci-defaults/991_custom_settings"
     local wifi_defaults_path="$BUILD_DIR/package/base-files/files/etc/uci-defaults/992_set-wifi-uci.sh"
+    local wifi_helper_path="$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
+    local wifi_hotplug_path="$BUILD_DIR/package/base-files/files/etc/hotplug.d/ieee80211/20-wifi-defaults"
+    install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$wifi_helper_path"
+    install -Dm755 "$BASE_PATH/files/hotplug.d/ieee80211/20-wifi-defaults" "$wifi_hotplug_path"
     if is_vikingyfy_owrt_build; then
         local wifi_detect_path="$BUILD_DIR/package/network/config/wifi-scripts/files/etc/hotplug.d/ieee80211/10-wifi-detect"
         local mac80211_uc_path="$BUILD_DIR/package/network/config/wifi-scripts/files/lib/wifi/mac80211.uc"
@@ -64,7 +68,6 @@ fix_default_set() {
             return 1
         fi
 
-        install -Dm755 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$BUILD_DIR/package/base-files/files/usr/libexec/992_set-wifi-uci.sh"
         rm -f "$wifi_defaults_path"
     else
         install -Dm544 "$BASE_PATH/files/uci-defaults/992_set-wifi-uci.sh" "$wifi_defaults_path"

@@ -9,7 +9,7 @@
 - 已移除：`passwall`（含相关内核/协议依赖）、`luci-app-diskman`、`luci-app-samba4`、`luci-app-emmc-health`、`luci-app-ttyd`、`luci-app-quickfile`，对应配置均设为 `=n`，不会被打包进固件。
 - 已新增：`natmapt` + `luci-app-natmapt`（全锥 NAT / NAT-1 下的 TCP/UDP 端口映射，支持自动防火墙规则、BT 客户端端口同步与 A/AAAA/TXT/SRV/HTTPS 记录更新），源码同步自 `muink/openwrt-natmapt` 与 `muink/luci-app-natmapt`。
 - 此外 `compile_base.config` 还统一禁用了 `luci-app-adguardhome`、`luci-app-autoreboot`、`luci-app-easytier`、`luci-app-lucky`、`luci-app-mosdns`、`luci-app-netwiz`、`luci-app-oaf`、`luci-app-pbr`、`luci-app-smartdns`、`luci-app-upnp`、`luci-app-vlmcsd`、`luci-app-wol` 等第三方 LuCI 应用。
-- 保留 Vantage 主题与平台必需组件。三个常用型号的实际预装 LuCI 应用如下：
+- 预装策略：**只保留系统插件、硬件加速相关组件、`natmapt` 与 Vantage 主题**。三个常用型号的实际预装 LuCI 应用如下：
 
 | 型号 | 预装 LuCI 应用（含系统基础项） |
 | --- | --- |
@@ -17,11 +17,12 @@
 | `redmi_ax6_immwrt` | 上述 4 项 + `luci-app-fullconenat-sonic`、`luci-app-qca-ppe-qos`、`luci-app-usteer-plus` |
 | `redmi_ax6_libwrt` | 上述 4 项 + `luci-app-sqm`、`luci-app-usteer-plus` |
 
-### 无线默认配置：同 SSID + 802.11k/v/r 快速漫游
+### 无线默认配置：GG_H2 同 SSID + 802.11k/v/r 快速漫游
 
-- 2.4G 与 5G 默认使用**相同 SSID**（如 `Redmi_AX6`、`CMCC_RAX3000M`），统一 `psk2+ccmp` 加密与密码 `12345678`，LAN 地址 `192.168.1.1`；手机/电脑会按信号质量在 5G 与 2.4G 之间自动选择。
-- 除原有 802.11k（`ieee80211k=1`）、802.11v（`bss_transition=1`、`wnm_sleep_mode=1`）外，已为 2.4G/5G 开启 802.11r 快速漫游：`ieee80211r=1`、`mobility_domain=4f57`、`ft_over_ds=1`、`ft_psk_generate_local=1`，跨频段切换可压到几十毫秒级。6G 频段因加密方式不同仍保持独立 SSID。
-- **生效条件**：仅在恢复出厂 / 刷机时不保留配置（或原 SSID/密码为默认值、`OWRT`）时自动写入。保留配置升级不会覆盖已有不同名的 SSID，需在 LuCI「网络 → 无线」手动统一 SSID 并补上 802.11r 选项，或删除 `/etc/config/wireless` 后重启网络重新生成。
+- 2.4G 与 5G 默认使用**相同 SSID `GG_H2`**，统一 `psk2+ccmp` 加密与密码 `1111111111`，LAN 地址 `192.168.1.1`。5G 使用 149 / HE80、发射功率 23，2.4G 使用 1 / HE20、发射功率 18：近距离优先连高速 5G，远离路由器自动回落到覆盖更广的 2.4G。
+- 已完整开启 802.11k（`ieee80211k=1`）、802.11v（`bss_transition=1`、`wnm_sleep_mode=1`、`time_advertisement=2`）和 802.11r 快速漫游（`ieee80211r=1`、`mobility_domain=4f57`、`ft_over_ds=1`、`ft_psk_generate_local=1`），跨频段切换可压到几十毫秒级。6G 频段因使用 `sae` 加密，默认独立为 `GG_H2_6G` 且保持禁用。
+- **无密码/漫游失效修复**：ImmortalWrt master 与 LiBwrt 上游 `mac80211.uc` 默认生成 `encryption=none` 的开放网络，且无线配置生成晚于 `uci-defaults`。现已增加 `/usr/libexec/992_set-wifi-uci.sh` 与 `/etc/hotplug.d/ieee80211/20-wifi-defaults` 兜底：每次 `wifi config` 生成开放网络或默认 SSID（如 `OpenWrt`、`OWRT`、`ImmortalWrt-*`、旧机型名）后，自动套用 `GG_H2` / `1111111111` 与 802.11k/v/r；用户已自定义 SSID/密码的配置不会被覆盖。
+- **生效条件**：建议刷机时选择「不保留配置 / 恢复出厂」。若保留配置升级且当前已设自定义无线，需手动把 2.4G/5G SSID 统一为 `GG_H2`、密码设为 `1111111111` 并开启上述 k/v/r 选项，或删除 `/etc/config/wireless` 重启网络重新生成。
 
 ### 硬件加速路线差异
 
@@ -35,6 +36,8 @@
 
 - `wrt_core/ci/setup_ci_environment.sh` 为上游环境初始化脚本注入 curl 重试（5 次、间隔 2 秒），避免 `raw.githubusercontent.com` 偶发 503 中断整场构建。
 - `wrt_core/modules/passwall_fixes.sh` 在所有设备均未启用 PassWall 时跳过 PassWall 源码补丁，避免第三方上游改动导致无关构建失败；若将来重新启用 PassWall，仍会强制应用补丁。
+- 已与上游 `ZqinKing/wrt_release` 最新 `d06a0d16` 同步（PassWall 国际化补丁、NetWiz 补丁上下文），并在此基础上保留上述定制。
+- 每次构建会同步打包全部 `kmod*.ipk` / `kmod*.apk` 为 `kmods_<型号>_<内核>_<日期>.tar.gz`，与固件及 manifest 一起发布在同一 Release 页面，Release 说明中列出归档文件名。
 
 ## 1. 环境准备
 
@@ -181,7 +184,7 @@ AdGuardHome LuCI、TCPing 与 natmapt（`muink/openwrt-natmapt`、`muink/luci-ap
 - `wrt_core/deconfig/`：设备配置；`common/` 统一保存共享基础配置（`compile_base.config`）及可组合配置片段（`usb`、`emmc`、`nss`、`nssppe`、`docker_deps`、`proxy`）。
 - `wrt_core/modules/`：按源码同步、目标平台、feed 包、LuCI、服务和 Netfilter 分类的函数模块；`lib/` 提供共享辅助函数。`update.sh` 保持显式阶段顺序，配置钩子分别在 `make defconfig` 前后执行。
 - `wrt_core/patches/`：应用到上游源码的补丁文件。
-- `wrt_core/files/`：运行时文件，分为 `uci-defaults/`、`init.d/`、`sbin/`、`pbr/` 和 `misc/`。
+- `wrt_core/files/`：运行时文件，分为 `uci-defaults/`、`hotplug.d/`、`init.d/`、`sbin/`、`pbr/` 和 `misc/`。
 - `wrt_core/assets/`：保留离线可用性的 Lucky 二进制归档。
 
 `x64_immwrt` 使用 `imm-x64/`，`zn_m2_libwrt` 使用 `libwrt/`。已有旧构建目录不会自动迁移或删除；启用新目录后会重新准备源码。

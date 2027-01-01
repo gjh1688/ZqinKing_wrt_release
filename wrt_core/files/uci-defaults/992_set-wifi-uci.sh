@@ -11,6 +11,10 @@ fi
 board_name=$(cat "${BOARD_NAME_FILE:-/tmp/sysinfo/board_name}" 2>/dev/null || true)
 [ "$hotplug_mode" != "1" ] || [ -n "$board_name" ] || board_name=$(jsonfilter -i "${BOARD_JSON_FILE:-/etc/board.json}" -e '@.model.id' 2>/dev/null || true)
 
+DEFAULT_WIFI_SSID="GG_H2"
+DEFAULT_WIFI_KEY="1111111111"
+DEFAULT_WIFI_ENC="psk2+ccmp"
+
 radio_in_created() {
 	local target="radio$1"
 	local item
@@ -26,6 +30,35 @@ wifi_radio_ready() {
 		[ "$(uci -q get wireless.default_radio${radio}.device)" = "radio${radio}" ]
 }
 
+# 判断当前无线配置是否为上游默认值/开放网络；只有默认配置才允许覆盖，
+# 避免刷机保留配置或用户已自定义 SSID/密码时被意外改写。
+is_default_wifi_config() {
+	local enc="$1" ssid="$2" key="$3"
+	if [ -z "$enc" ] || [ "$enc" = "none" ]; then
+		return 0
+	fi
+	if [ -z "$key" ] || [ "$key" = "12345678" ]; then
+		return 0
+	fi
+	case "$ssid" in
+		OWRT|OpenWrt|ImmortalWrt|ImmortalWrt-*|"${DEFAULT_WIFI_SSID}"|"${DEFAULT_WIFI_SSID}_6G"|\
+		Redmi_AX6*|Redmi_AX5*|CMCC_RAX3000M*|JDC_*|Aliyun_AP8220*|Qihoo_360V6*|\
+		Linksys_MX4X00*|Link_NN6000*|ZN_M2*|Gemtek_W1701K*)
+			return 0
+			;;
+	esac
+	return 1
+}
+
+# hotplug 兜底调用（20-wifi-defaults）未传具体 radio 时，自动枚举已就绪的无线设备。
+if [ "$hotplug_mode" = "1" ] && [ -z "$created_radios" ]; then
+	for _radio_idx in 0 1 2 3 4; do
+		if wifi_radio_ready "$_radio_idx"; then
+			created_radios="${created_radios} radio${_radio_idx}"
+		fi
+	done
+fi
+
 configure_wifi() {
 	local radio=$1
 	local channel=$2
@@ -40,33 +73,13 @@ configure_wifi() {
 		fi
 		uci -q delete wireless.radio${radio}.auto_htmode
 		uci -q delete wireless.radio${radio}.channels
-	else
-		local now_encryption=$(uci -q get wireless.default_radio${radio}.encryption)
-		if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ]; then
-			local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
-			local now_key=$(uci -q get wireless.default_radio${radio}.key)
-			local use_local_defaults=0
-
-			if [ "$now_encryption" = "$encryption" ] && [ "$now_key" = "$key" ]; then
-				if [ "$now_ssid" = "OWRT" ]; then
-					use_local_defaults=1
-				elif [ "$(uci -q get router-tool.radio${radio}.defaults_done)" = "1" ]; then
-					local default_hostname=$(uci -q get system.@system[0].hostname)
-					local board_vendor=$(printf '%s\n' "${board_name%%,*}" | awk '{ print toupper(substr($0, 1, 1)) substr($0, 2) }')
-					default_hostname=${default_hostname:-"OWRT"}
-					case "$now_ssid" in
-						"$default_hostname-$board_vendor-2.4G"|\
-						"$default_hostname-$board_vendor-5.2G"|\
-						"$default_hostname-$board_vendor-5.8G"|\
-						"$default_hostname-$board_vendor-6G")
-							use_local_defaults=1
-							;;
-					esac
-				fi
-			fi
-
-			[ "$use_local_defaults" = "1" ] || return 0
-		fi
+	fi
+	local now_encryption=$(uci -q get wireless.default_radio${radio}.encryption)
+	local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
+	local now_key=$(uci -q get wireless.default_radio${radio}.key)
+	if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ] && \
+		! is_default_wifi_config "$now_encryption" "$now_ssid" "$now_key"; then
+		return 0
 	fi
 	uci -q batch <<EOF
 set wireless.radio${radio}.channel="${channel}"
@@ -113,8 +126,13 @@ configure_wifi7() {
 		if [ "$bandmode" = "6g" ] && [ "$now_encryption" = "$encryption" ]; then
 			return 0
 		fi
-		if [ "$bandmode" != "6g" ] && [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ]; then
-			return 0
+		if [ "$bandmode" != "6g" ]; then
+			local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
+			local now_key=$(uci -q get wireless.default_radio${radio}.key)
+			if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ] && \
+				! is_default_wifi_config "$now_encryption" "$now_ssid" "$now_key"; then
+				return 0
+			fi
 		fi
 	fi
 	uci -q batch <<EOF
@@ -134,6 +152,8 @@ set wireless.default_radio${radio}.vif_txpower="${txpower}"
 set wireless.default_radio${radio}.ieee80211k='1'
 set wireless.default_radio${radio}.time_zone='CST-8'
 set wireless.default_radio${radio}.bss_transition='1'
+set wireless.default_radio${radio}.wnm_sleep_mode='1'
+set wireless.default_radio${radio}.time_advertisement='2'
 set wireless.default_radio${radio}.wmm='1'
 EOF
 	if [ "$bandmode" != "6g" ]; then
@@ -163,51 +183,51 @@ EOF
 }
 
 jdc_ax1800_pro_wifi_cfg() {
-	configure_wifi 0 149 HE80 20 'JDC_AX1800PRO' '12345678'
-	configure_wifi 1 1 HE20 20 'JDC_AX1800PRO' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 jdc_ax6600_wifi_cfg() {
-	configure_wifi 0 149 HE80 22 'JDC_AX6600' '12345678'
-	configure_wifi 1 1 HE20 22 'JDC_AX6600' '12345678'
-	configure_wifi 2 44 HE160 23 'JDC_AX6600' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 2 44 HE160 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 redmi_ax5_wifi_cfg() {
-	configure_wifi 0 149 HE80 20 'Redmi_AX5' '12345678'
-	configure_wifi 1 1 HE20 20 'Redmi_AX5' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 aliyun_ap8220_wifi_cfg() {
-	configure_wifi 0 149 HE80 26 'Aliyun_AP8220' '12345678'
-	configure_wifi 1 1 HE20 23 'Aliyun_AP8220' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 cmcc_rax3000m_wifi_cfg() {
-	configure_wifi 0 1 HE20 23 'CMCC_RAX3000M' '12345678'
-	configure_wifi 1 44 HE160 25 'CMCC_RAX3000M' '12345678'
+	configure_wifi 0 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 redmi_ax6_wifi_cfg() {
-	configure_wifi 0 149 HE80 22 'Redmi_AX6' '12345678'
-	configure_wifi 1 1 HE20 21 'Redmi_AX6' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 qihoo_360v6_wifi_cfg() {
-	configure_wifi 0 1 HE80 20 'Qihoo_360V6' '12345678'
-	configure_wifi 1 149 HE20 20 'Qihoo_360V6' '12345678'
+	configure_wifi 0 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 linksys_mx4x00_wifi_cfg() {
-	configure_wifi 0 44 HE80 22 'Linksys_MX4X00' '12345678'
-	configure_wifi 1 1 HE20 21 'Linksys_MX4X00' '12345678'
-	configure_wifi 2 149 HE80 21 'Linksys_MX4X00' '12345678'
+	configure_wifi 0 44 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HE20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 2 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 gemtek_w1701k_wifi_cfg() {
-	configure_wifi7 0 1 EHT20 23 'Gemtek_W1701K' '12345678'
-	configure_wifi7 1 44 EHT160 23 'Gemtek_W1701K' '12345678'
-	configure_wifi7 2 1 EHT320 23 'Gemtek_W1701K_6G' '12345678' 'sae'
+	configure_wifi7 0 1 EHT20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi7 1 44 EHT160 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi7 2 1 EHT320 23 "${DEFAULT_WIFI_SSID}_6G" "$DEFAULT_WIFI_KEY" 'sae'
 	if [ "$hotplug_mode" != "1" ] || { radio_in_created 2 && wifi_radio_ready 2; }; then
 		uci set wireless.radio2.disabled='1'
 		wifi_config_changed=1
@@ -215,13 +235,13 @@ gemtek_w1701k_wifi_cfg() {
 }
 
 link_nn6000_wifi_cfg() {
-	configure_wifi 0 149 HE80 19 'Link_NN6000' '12345678'
-	configure_wifi 1 1 HT20 19 'Link_NN6000' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HT20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 zn_m2_wifi_cfg() {
-	configure_wifi 0 149 HE80 19 'ZN_M2' '12345678'
-	configure_wifi 1 1 HT20 19 'ZN_M2' '12345678'
+	configure_wifi 0 149 HE80 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
+	configure_wifi 1 1 HT20 18 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 }
 
 case "${board_name}" in
