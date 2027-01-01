@@ -32,19 +32,27 @@ wifi_radio_ready() {
 
 # 判断当前无线配置是否为上游默认值/开放网络；只有默认配置才允许覆盖，
 # 避免刷机保留配置或用户已自定义 SSID/密码时被意外改写。
+# 特别注意：SSID 仍为 GG_H2 但用户改过密码时属于用户自定义，不得重置密码。
 is_default_wifi_config() {
 	local enc="$1" ssid="$2" key="$3"
 	if [ -z "$enc" ] || [ "$enc" = "none" ]; then
 		return 0
 	fi
-	if [ -z "$key" ] || [ "$key" = "12345678" ]; then
+	if [ -z "$key" ]; then
 		return 0
 	fi
 	case "$ssid" in
-		OWRT|OpenWrt|ImmortalWrt|ImmortalWrt-*|"${DEFAULT_WIFI_SSID}"|"${DEFAULT_WIFI_SSID}_6G"|\
+		"${DEFAULT_WIFI_SSID}"|"${DEFAULT_WIFI_SSID}_6G")
+			[ "$key" = "$DEFAULT_WIFI_KEY" ] && return 0
+			return 1
+			;;
+		OWRT|OWRT-*|OpenWrt|ImmortalWrt|ImmortalWrt-*|\
 		Redmi_AX6*|Redmi_AX5*|CMCC_RAX3000M*|JDC_*|Aliyun_AP8220*|Qihoo_360V6*|\
 		Linksys_MX4X00*|Link_NN6000*|ZN_M2*|Gemtek_W1701K*)
-			return 0
+			if [ "$key" = "$DEFAULT_WIFI_KEY" ] || [ "$key" = "12345678" ]; then
+				return 0
+			fi
+			return 1
 			;;
 	esac
 	return 1
@@ -67,19 +75,19 @@ configure_wifi() {
 	local ssid=$5
 	local key=$6
 	local encryption=${7:-"psk2+ccmp"} # 新增 encryption 参数，如果为空则默认为 psk2+ccmp
-	if [ "$hotplug_mode" = "1" ]; then
-		if ! radio_in_created "$radio" || ! wifi_radio_ready "$radio"; then
-			return 0
-		fi
-		uci -q delete wireless.radio${radio}.auto_htmode
-		uci -q delete wireless.radio${radio}.channels
-	fi
 	local now_encryption=$(uci -q get wireless.default_radio${radio}.encryption)
 	local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
 	local now_key=$(uci -q get wireless.default_radio${radio}.key)
 	if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ] && \
 		! is_default_wifi_config "$now_encryption" "$now_ssid" "$now_key"; then
 		return 0
+	fi
+	if [ "$hotplug_mode" = "1" ]; then
+		if ! radio_in_created "$radio" || ! wifi_radio_ready "$radio"; then
+			return 0
+		fi
+		uci -q delete wireless.radio${radio}.auto_htmode
+		uci -q delete wireless.radio${radio}.channels
 	fi
 	uci -q batch <<EOF
 set wireless.radio${radio}.channel="${channel}"
@@ -115,24 +123,25 @@ configure_wifi7() {
 	local key=$6
 	local encryption=${7:-"psk2"} # 新增 encryption 参数，如果为空则默认为 psk2
 	local bandmode=$(uci -q get wireless.radio${radio}.band)
+	if [ "$bandmode" != "6g" ]; then
+		local now_encryption=$(uci -q get wireless.default_radio${radio}.encryption)
+		local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
+		local now_key=$(uci -q get wireless.default_radio${radio}.key)
+		if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ] && \
+			! is_default_wifi_config "$now_encryption" "$now_ssid" "$now_key"; then
+			return 0
+		fi
+	fi
 	if [ "$hotplug_mode" = "1" ]; then
 		if ! radio_in_created "$radio" || ! wifi_radio_ready "$radio"; then
 			return 0
 		fi
 		uci -q delete wireless.radio${radio}.auto_htmode
 		uci -q delete wireless.radio${radio}.channels
-	else
+	elif [ "$bandmode" = "6g" ]; then
 		local now_encryption=$(uci -q get wireless.default_radio${radio}.encryption)
-		if [ "$bandmode" = "6g" ] && [ "$now_encryption" = "$encryption" ]; then
+		if [ "$now_encryption" = "$encryption" ]; then
 			return 0
-		fi
-		if [ "$bandmode" != "6g" ]; then
-			local now_ssid=$(uci -q get wireless.default_radio${radio}.ssid)
-			local now_key=$(uci -q get wireless.default_radio${radio}.key)
-			if [ -n "$now_encryption" ] && [ "$now_encryption" != "none" ] && \
-				! is_default_wifi_config "$now_encryption" "$now_ssid" "$now_key"; then
-				return 0
-			fi
 		fi
 	fi
 	uci -q batch <<EOF
@@ -229,8 +238,14 @@ gemtek_w1701k_wifi_cfg() {
 	configure_wifi7 1 44 EHT160 23 "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_KEY" "$DEFAULT_WIFI_ENC"
 	configure_wifi7 2 1 EHT320 23 "${DEFAULT_WIFI_SSID}_6G" "$DEFAULT_WIFI_KEY" 'sae'
 	if [ "$hotplug_mode" != "1" ] || { radio_in_created 2 && wifi_radio_ready 2; }; then
-		uci set wireless.radio2.disabled='1'
-		wifi_config_changed=1
+		local r2_enc=$(uci -q get wireless.default_radio2.encryption)
+		local r2_ssid=$(uci -q get wireless.default_radio2.ssid)
+		local r2_key=$(uci -q get wireless.default_radio2.key)
+		if [ -z "$r2_enc" ] || [ "$r2_enc" = "none" ] || \
+			is_default_wifi_config "$r2_enc" "$r2_ssid" "$r2_key"; then
+			uci set wireless.radio2.disabled='1'
+			wifi_config_changed=1
+		fi
 	fi
 }
 

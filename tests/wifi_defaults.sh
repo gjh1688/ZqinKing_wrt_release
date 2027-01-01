@@ -209,7 +209,8 @@ cat >"$STUB_BIN/network" <<'EOF'
 printf 'network:%s\n' "$*" >>"$FAKE_UCI_LOG"
 EOF
 chmod +x "$STUB_BIN/network"
-sed "s|/etc/init.d/network restart|$STUB_BIN/network restart|" "$WIFI_HELPER" >"$WORK/ordinary-helper.sh"
+STUB_NETWORK=$(printf '%s' "$STUB_BIN/network" | tr '\\' '/')
+sed "s|/etc/init.d/network restart|$STUB_NETWORK restart|" "$WIFI_HELPER" >"$WORK/ordinary-helper.sh"
 PATH="$STUB_BIN:$PATH" BOARD_NAME_FILE="$BOARD_FILE" BOARD_JSON_FILE="$BOARD_JSON" \
     sh "$WORK/ordinary-helper.sh"
 python3 - "$FAKE_UCI_STATE" "$FAKE_UCI_LOG" <<'PYEOF'
@@ -262,4 +263,85 @@ assert c["wireless.default_radio0.ieee80211r"] == "1", c
 assert c["wireless.default_radio0.mobility_domain"] == "4f57", c
 assert events == ["commit:wireless", "network:restart"], events
 PYEOF
+
+# 回归：用户只改密码、保留 GG_H2 SSID 时，重启/hotplug 不得把密码重置回 1111111111
+python3 - "$FAKE_UCI_STATE" <<'PYEOF'
+import json, sys
+state = {
+    "committed": {
+        "wireless.radio0.type": "mac80211",
+        "wireless.default_radio0.device": "radio0",
+        "wireless.default_radio0.ssid": "GG_H2",
+        "wireless.default_radio0.encryption": "psk2+ccmp",
+        "wireless.default_radio0.key": "NewPass888",
+        "wireless.radio1.type": "mac80211",
+        "wireless.default_radio1.device": "radio1",
+        "wireless.default_radio1.ssid": "GG_H2",
+        "wireless.default_radio1.encryption": "psk2+ccmp",
+        "wireless.default_radio1.key": "AnotherKey7",
+    },
+    "staged": {},
+}
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump(state, fh)
+PYEOF
+: >"$FAKE_UCI_LOG"
+PATH="$STUB_BIN:$PATH" BOARD_NAME_FILE="$BOARD_FILE" BOARD_JSON_FILE="$BOARD_JSON" \
+    sh "$WIFI_HELPER" --hotplug
+python3 - "$FAKE_UCI_STATE" "$FAKE_UCI_LOG" <<'PYEOF'
+import json, sys
+c = json.load(open(sys.argv[1], encoding="utf-8"))["committed"]
+events = [line.strip() for line in open(sys.argv[2], encoding="utf-8") if line.strip()]
+assert events == [], events
+assert c["wireless.default_radio0.ssid"] == "GG_H2", c
+assert c["wireless.default_radio0.key"] == "NewPass888", c
+assert c["wireless.default_radio1.ssid"] == "GG_H2", c
+assert c["wireless.default_radio1.key"] == "AnotherKey7", c
+PYEOF
+
+# 回归：WiFi7 机型 hotplug 模式同样不得覆盖用户自定义密码
+printf 'gemtek,w1701k-ubi\n' >"$BOARD_FILE"
+printf '{"model":{"id":"gemtek,w1701k-ubi"}}\n' >"$BOARD_JSON"
+python3 - "$FAKE_UCI_STATE" <<'PYEOF'
+import json, sys
+state = {
+    "committed": {
+        "wireless.radio0.type": "mac80211",
+        "wireless.radio0.band": "2g",
+        "wireless.default_radio0.device": "radio0",
+        "wireless.default_radio0.ssid": "GG_H2",
+        "wireless.default_radio0.encryption": "psk2+ccmp",
+        "wireless.default_radio0.key": "UserWiFi7Pass",
+        "wireless.radio1.type": "mac80211",
+        "wireless.radio1.band": "5g",
+        "wireless.default_radio1.device": "radio1",
+        "wireless.default_radio1.ssid": "GG_H2",
+        "wireless.default_radio1.encryption": "psk2+ccmp",
+        "wireless.default_radio1.key": "1111111111",
+        "wireless.radio2.type": "mac80211",
+        "wireless.radio2.band": "6g",
+        "wireless.default_radio2.device": "radio2",
+        "wireless.default_radio2.ssid": "GG_H2_6G",
+        "wireless.default_radio2.encryption": "sae",
+        "wireless.default_radio2.key": "1111111111",
+    },
+    "staged": {},
+}
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump(state, fh)
+PYEOF
+: >"$FAKE_UCI_LOG"
+PATH="$STUB_BIN:$PATH" BOARD_NAME_FILE="$BOARD_FILE" BOARD_JSON_FILE="$BOARD_JSON" \
+    sh "$WIFI_HELPER" --hotplug radio0 radio1 radio2
+python3 - "$FAKE_UCI_STATE" "$FAKE_UCI_LOG" <<'PYEOF'
+import json, sys
+c = json.load(open(sys.argv[1], encoding="utf-8"))["committed"]
+events = [line.strip() for line in open(sys.argv[2], encoding="utf-8") if line.strip()]
+assert events == ["commit:wireless"], events
+assert c["wireless.default_radio0.key"] == "UserWiFi7Pass", c
+assert c["wireless.default_radio1.key"] == "1111111111", c
+assert c["wireless.default_radio2.key"] == "1111111111", c
+assert c["wireless.radio2.disabled"] == "1", c
+PYEOF
 echo "PASS: 992_set-wifi-uci.sh hotplug auto-detect, upstream open-network override, GG_H2 + 802.11k/v/r"
+echo "PASS: user-changed Wi-Fi password preserved on reboot/hotplug (including WiFi7)"
